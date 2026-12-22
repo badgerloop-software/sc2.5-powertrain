@@ -1,0 +1,26 @@
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	zephyr,user {
+		signal-gpios =  <&gpioa 8 GPIO_ACTIVE_HIGH>, /* PA8 */
+                        <&gpioa 9 GPIO_ACTIVE_HIGH>, /* PA9 */
+                        <&gpioa 10 GPIO_ACTIVE_HIGH>, /* PA10 */
+                        <&gpiob 0 GPIO_ACTIVE_HIGH>, /* PB0 */
+                        <&gpiob 1 GPIO_ACTIVE_HIGH>, /* PB1 */
+                        <&gpiob 3 GPIO_ACTIVE_HIGH>, /* PB3 */
+                        <&gpiob 4 GPIO_ACTIVE_HIGH>, /* PB4 */
+                        <&gpiob 5 GPIO_ACTIVE_HIGH>; /* PB5 */
+	};
+};
+
+&spi1 {
+	status = "disabled";
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
+};

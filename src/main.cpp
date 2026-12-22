@@ -1,18 +1,32 @@
-#include <Arduino.h>
 #include "canPowertrain.h"
-#include "PowertrainGpio.h"
-#include "Latcher.h"
+#include "IOManagement.h"
+#include "latcher.h"
+#include "zephyrcan.h"
+#include <zephyr/logging/log.h>
+#include "const.h"
 
-CANPowertrain canPowertrain(CAN1, DEF);
+LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
-void setup() {
-  Serial.begin(115200);
-  PowertrainGPIO::initIO();
-  Latcher::init();
-  Serial.println("Setup done");
-}
+int main() {
+    initIO();
+    initLatcher();
 
-void loop() {
-  canPowertrain.sendPowertrainData();
-  canPowertrain.runQueue(50);
+    static CANPowertrain canBus(canDev, CAN_IDS, sizeof(CAN_IDS)/sizeof(CAN_IDS[0]));
+    canBus.begin();
+    if (canBus.canStatus() != CAN_OK) {
+        LOG_ERR("CAN init failed: %d", canBus.canStatus());
+        return -1;
+    }
+    LOG_INF("Setup done");
+
+    while (1) {
+        if (canBus.canStatus() != CAN_OK)
+        {
+            break;
+        }
+
+        k_msleep(1000);
+    }
+
+    return 0;
 }

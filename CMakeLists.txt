@@ -7,6 +7,7 @@ list(
         ${CMAKE_CURRENT_SOURCE_DIR}/embedded-pio/updatemanager_can/updatemanager_can.conf
         ${CMAKE_CURRENT_SOURCE_DIR}/embedded-pio/coordinator/coordinator.conf
         ${CMAKE_CURRENT_SOURCE_DIR}/embedded-pio/adc/adc.conf
+        ${CMAKE_CURRENT_SOURCE_DIR}/embedded-pio/EEPROM/EEPROM.conf
 )
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
@@ -16,6 +17,7 @@ add_subdirectory(embedded-pio/coordinator)
 add_subdirectory(embedded-pio/zephyrcan)
 add_subdirectory(embedded-pio/updatemanager_can)
 add_subdirectory(embedded-pio/adc)
+add_subdirectory(embedded-pio/EEPROM)
 
 target_include_directories(app 
     PRIVATE 
@@ -25,7 +27,7 @@ target_include_directories(app
 target_sources(app 
     PRIVATE 
         src/main.cpp
-        src/IOMangement.cpp
+        src/IOManagement.cpp
         src/latcher.cpp
         src/canPowertrain.cpp
 )
@@ -36,4 +38,5 @@ target_link_libraries(app
         zephyrcan
         updatemanager_can
         adc
+        EEPROM
 )

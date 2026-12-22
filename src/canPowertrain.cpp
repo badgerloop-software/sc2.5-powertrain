@@ -1,8 +1,10 @@
 #include "canPowertrain.h"
 #include "const.h"
 #include "latcher.h"
+#include "IOManagement.h"
 #include <cstring>
 #include <limits>
+#include <zephyr/kernel.h>
 
 static_assert(sizeof(float) == sizeof(uint32_t) &&
               std::numeric_limits<float>::is_iec559,
@@ -14,9 +16,9 @@ CANPowertrain::CANPowertrain(const struct device * canDevice, const uint32_t tar
     first_bps_message_time(0)
     {}
 
-bool CANPowertrain::handleTempMsg(const CAN_message_t& msg) {
-    uint16_t lowest_temperature = decodeUint16(msg.buf[0], msg.buf[1]);
-    uint16_t highest_temperature = decodeUint16(msg.buf[2], msg.buf[3]);
+bool CANPowertrain::handleTempMsg(const struct can_frame& msg) {
+    uint16_t lowest_temperature = decodeUint16(msg.data[0], msg.data[1]);
+    uint16_t highest_temperature = decodeUint16(msg.data[2], msg.data[3]);
 
     if (shouldMonitorBpsFaults()) {
         if (highest_temperature > BPS_TEMPERATURE_MAX_C) {
@@ -26,14 +28,14 @@ bool CANPowertrain::handleTempMsg(const CAN_message_t& msg) {
     return false;
 }
 
-bool CANPowertrain::handleElectricalMsg(const CAN_message_t& msg) {
-    uint16_t highest_cell_voltage_raw = decodeUint16(msg.buf[0], msg.buf[1]);
-    uint16_t lowest_cell_voltage_raw = decodeUint16(msg.buf[2], msg.buf[3]);
-    uint16_t pack_current_raw = decodeUint16(msg.buf[4], msg.buf[5]);
+bool CANPowertrain::handleElectricalMsg(const struct can_frame& msg) {
+    uint16_t highest_cell_voltage_raw = decodeUint16(msg.data[0], msg.data[1]);
+    uint16_t lowest_cell_voltage_raw = decodeUint16(msg.data[2], msg.data[3]);
+    uint16_t pack_current_raw = decodeUint16(msg.data[4], msg.data[5]);
 
-    float highest_cell_voltage = decodeCellVoltage(msg.buf[0], msg.buf[1]);
-    float lowest_cell_voltage = decodeCellVoltage(msg.buf[2], msg.buf[3]);
-    float pack_current = decodePackCurrent(msg.buf[4], msg.buf[5]);
+    float highest_cell_voltage = decodeCellVoltage(msg.data[0], msg.data[1]);
+    float lowest_cell_voltage = decodeCellVoltage(msg.data[2], msg.data[3]);
+    float pack_current = decodePackCurrent(msg.data[4], msg.data[5]);
 
     if (shouldMonitorBpsFaults()) {
         return highest_cell_voltage > BPS_CELL_VOLTAGE_MAX_V ||
@@ -45,18 +47,19 @@ bool CANPowertrain::handleElectricalMsg(const CAN_message_t& msg) {
     return false;
 }
 
-void CANPowertrain::readHandler(CAN_message_t msg) {
-    if (isFaultClearCommand(msg)) {
-        Latcher::handleFaultClearCommand();
+void CANPowertrain::readHandler(struct can_frame * msg) {
+    struct can_frame derefMsg = *msg;
+    if (isFaultClearCommand(derefMsg)) {
+        handleFaultClearCommand();
         return;
     }
 
-    if (msg.id == BPS_TEMPERATURE_CAN_ID &&
-        msg.len == BPS_TEMPERATURE_CAN_DLC) {
-        fault_detected |= handleTempMsg(msg);
-    } else if (msg.id == BPS_ELECTRICAL_CAN_ID &&
-               msg.len == BPS_ELECTRICAL_CAN_DLC) {
-        fault_detected |= handleElectricalMsg(msg);
+    if (derefMsg.id == BPS_TEMPERATURE_CAN_ID &&
+        derefMsg.dlc == BPS_TEMPERATURE_CAN_DLC) {
+        fault_detected |= handleTempMsg(derefMsg);
+    } else if (derefMsg.id == BPS_ELECTRICAL_CAN_ID &&
+               derefMsg.dlc == BPS_ELECTRICAL_CAN_DLC) {
+        fault_detected |= handleElectricalMsg(derefMsg);
     }
 }
 
@@ -79,14 +82,14 @@ float CANPowertrain::decodePackCurrent(uint8_t byte_1, uint8_t byte_2) const {
     return static_cast<float>(current_magnitude) * BPS_PACK_CURRENT_SCALE_A;
 }
 
-bool CANPowertrain::isFaultClearCommand(const CAN_message_t& msg) const {
+bool CANPowertrain::isFaultClearCommand(const struct can_frame& msg) const {
     if (msg.id != FAULT_CLEAR_CAN_ID ||
-        msg.len != FAULT_CLEAR_CAN_DLC) {
+        msg.dlc != FAULT_CLEAR_CAN_DLC) {
         return false;
     }
 
     for (uint8_t i = 0; i < FAULT_CLEAR_CAN_DLC; ++i) {
-        if (msg.buf[i] != Latcher::FAULT_CLEAR_PAYLOAD[i]) {
+        if (msg.data[i] != FAULT_CLEAR_PAYLOAD[i]) {
             return false;
         }
     }
@@ -94,7 +97,7 @@ bool CANPowertrain::isFaultClearCommand(const CAN_message_t& msg) const {
 }
 
 bool CANPowertrain::shouldMonitorBpsFaults() {
-    const unsigned long current_time = millis();
+    const unsigned long current_time = k_uptime_get();
     if (!bps_startup_grace_started) {
         first_bps_message_time = current_time;
         bps_startup_grace_started = true;
@@ -106,20 +109,20 @@ bool CANPowertrain::shouldMonitorBpsFaults() {
 
 void CANPowertrain::sendPowertrainData() {
     static const uint8_t powertrain_on = 1;
-    const bool estop_pressed = !PowertrainGPIO::get_estop_mcu();
+    const bool estop_pressed = !get_estop_mcu();
     const bool active_fault = estop_pressed || fault_detected;
-    if (fault_detected && !Latcher::isBpsFaultLatched()) {
-        Latcher::latchBpsFault();
+    if (fault_detected && !isBpsFaultLatched()) {
+        latchBpsFault();
     }
 
     uint8_t status = fault_detected ? POWERTRAIN_FAULT_MASK : 0;
-    PowertrainGPIO::set_mcu_batt_en(!active_fault);
+    set_mcu_batt_en(!active_fault);
     
-    float i_12v = PowertrainGPIO::get_i_12v();
-    float v_12v = PowertrainGPIO::get_v_12v();
-    float supp_i = PowertrainGPIO::get_supp_i();
-    float batt_i = PowertrainGPIO::get_batt_i();
-    float supp_v = PowertrainGPIO::get_supp_v();
+    float i_12v = get_i_12v();
+    float v_12v = get_v_12v();
+    float supp_i = get_supp_i();
+    float batt_i = get_batt_i();
+    float supp_v = get_supp_v();
 
     // TODO: send messages with their respective CAN IDs
     this->sendMessage(0x500, (void*)&i_12v, sizeof(float));
@@ -133,5 +136,5 @@ void CANPowertrain::sendPowertrainData() {
         POWERTRAIN_FAULT_CAN_DLC
     );
 
-    this->sendMessage(0x599, (void*)&powertrain_on, sizeof(static const uint8_t));
+    this->sendMessage(0x599, (void*)&powertrain_on, sizeof(uint8_t));
 }
