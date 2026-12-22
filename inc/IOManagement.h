@@ -1,4 +1,5 @@
-#pragma once
+#ifndef __IO_MANAGEMENT_H__
+#define __IO_MANAGEMENT_H__
 
 #include <Arduino.h>
 #include "STM32TimerInterrupt_Generic.h"
@@ -21,18 +22,18 @@
 // Outputs
 #define MCU_BATT_EN                 PA8
 
-namespace PowertrainGPIO {
-    // Must be called before any other GPIO function; misuse reports an error and halts.
-    void initIO();
+// Must be called before any other GPIO function; misuse reports an error and halts.
+void initIO();
 
-    // analog signals
-    float get_i_12v();
-    float get_v_12v();
-    float get_supp_i();
-    float get_batt_i();
-    float get_supp_v();
+// analog signals
+float get_i_12v();
+float get_v_12v();
+float get_supp_i();
+float get_batt_i();
+float get_supp_v();
 
-    // digital signals
-    bool get_estop_mcu();
-    void set_mcu_batt_en(bool batt_en);
-};
+// digital signals
+bool get_estop_mcu();
+void set_mcu_batt_en(bool batt_en);
+
+#endif

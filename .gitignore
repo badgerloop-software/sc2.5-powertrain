@@ -6,3 +6,6 @@
 **/__pycache__/
 **/.venv/
 tools/candapter_diagnostic/captures/
+*.bin
+*.hex
+build*

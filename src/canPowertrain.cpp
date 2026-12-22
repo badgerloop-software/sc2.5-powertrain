@@ -1,7 +1,6 @@
 #include "canPowertrain.h"
-#include "PowertrainGpio.h"
-#include "Latcher.h"
-#include <EEPROM.h>
+#include "const.h"
+#include "latcher.h"
 #include <cstring>
 #include <limits>
 
@@ -9,11 +8,11 @@ static_assert(sizeof(float) == sizeof(uint32_t) &&
               std::numeric_limits<float>::is_iec559,
               "Fault CAN readings require IEEE 754 float32");
 
-CANPowertrain::CANPowertrain(CAN_TypeDef* canPort, CAN_PINS pins, int frequency)
-    : CANManager(canPort, pins, frequency),
-      bps_startup_grace_started(false),
-      first_bps_message_time(0)
-      {};
+CANPowertrain::CANPowertrain(const struct device * canDevice, const uint32_t targetIDList[], size_t targetIDListSize, uint32_t frequency) : 
+    ZephyrCAN(canDevice, targetIDList, targetIDListSize, frequency),
+    bps_startup_grace_started(false),
+    first_bps_message_time(0)
+    {}
 
 bool CANPowertrain::handleTempMsg(const CAN_message_t& msg) {
     uint16_t lowest_temperature = decodeUint16(msg.buf[0], msg.buf[1]);
@@ -106,6 +105,7 @@ bool CANPowertrain::shouldMonitorBpsFaults() {
 }
 
 void CANPowertrain::sendPowertrainData() {
+    static const uint8_t powertrain_on = 1;
     const bool estop_pressed = !PowertrainGPIO::get_estop_mcu();
     const bool active_fault = estop_pressed || fault_detected;
     if (fault_detected && !Latcher::isBpsFaultLatched()) {
@@ -133,7 +133,5 @@ void CANPowertrain::sendPowertrainData() {
         POWERTRAIN_FAULT_CAN_DLC
     );
 
-    // Send on message for debugging
-    uint8_t powertrain_on = 1;
-    this->sendMessage(0x599, (void*)&powertrain_on, sizeof(uint8_t));
+    this->sendMessage(0x599, (void*)&powertrain_on, sizeof(static const uint8_t));
 }

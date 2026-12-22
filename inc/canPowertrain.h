@@ -1,8 +1,8 @@
-#pragma once
+#ifndef __CAN_POWERTRAIN_H__
+#define __CAN_POWERTRAIN_H__
 
-#include <queue>
-#include "canmanager.h"
-#include "powertrainConfig.h"
+#include "zephyrcan.h"
+#include "const.h"
 
 struct FaultEvent {
     uint8_t status;
@@ -10,7 +10,7 @@ struct FaultEvent {
     float value;
 };
 
-class CANPowertrain : public CANManager {
+class CANPowertrain : public ZephyrCAN {
     private:
         bool bps_startup_grace_started;
         unsigned long first_bps_message_time;
@@ -35,7 +35,7 @@ class CANPowertrain : public CANManager {
         bool handleElectricalMsg(const CAN_message_t& msg);
 
     public:
-        CANPowertrain(CAN_TypeDef* canPort, CAN_PINS pins, int frequency = DEFAULT_CAN_FREQ);
+        CANPowertrain(const struct device *canDevice, const uint32_t targetIDList[], size_t targetIDListSize, uint32_t frequency = CAN_FREQUENCY);
 
         /**
          * @param msg The CAN message to process. This function will check for fault clear commands and handle temperature and electrical messages.
@@ -49,3 +49,5 @@ class CANPowertrain : public CANManager {
          */
         void sendPowertrainData();
 };
+
+#endif

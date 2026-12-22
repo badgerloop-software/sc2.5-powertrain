@@ -1,5 +1,9 @@
-#ifndef __POWERTRAIN_CONFIG_H__
-#define __POWERTRAIN_CONFIG_H__
+#ifndef __CONST_H__
+#define __CONST_H__
+
+#include <zephyr/kernel.h>
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 
 // CAN message definitions
 #define BPS_TEMPERATURE_CAN_ID         0x108
@@ -43,5 +47,9 @@
 
 // Ignore BPS telemetry faults while its transmitters finish starting up.
 #define BPS_FAULT_STARTUP_GRACE_MS     2000UL
+
+static const struct device * const canDev = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
+static const uint32_t CAN_IDS[] = {BPS_TEMPERATURE_CAN_ID, BPS_ELECTRICAL_CAN_ID, POWERTRAIN_FAULT_CAN_ID 
+                                    , FAULT_CLEAR_CAN_ID};
 
 #endif
