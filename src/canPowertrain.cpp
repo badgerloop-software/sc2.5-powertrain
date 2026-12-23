@@ -13,7 +13,8 @@ static_assert(sizeof(float) == sizeof(uint32_t) &&
 CANPowertrain::CANPowertrain(const struct device * canDevice, const uint32_t targetIDList[], size_t targetIDListSize, uint32_t frequency) : 
     ZephyrCAN(canDevice, targetIDList, targetIDListSize, frequency),
     bps_startup_grace_started(false),
-    first_bps_message_time(0)
+    first_bps_message_time(0),
+    fault_detected(false)
     {}
 
 bool CANPowertrain::handleTempMsg(const struct can_frame& msg) {
@@ -56,10 +57,14 @@ void CANPowertrain::readHandler(struct can_frame * msg) {
 
     if (derefMsg.id == BPS_TEMPERATURE_CAN_ID &&
         derefMsg.dlc == BPS_TEMPERATURE_CAN_DLC) {
-        fault_detected |= handleTempMsg(derefMsg);
+        if (handleTempMsg(derefMsg)) {
+            fault_detected = true;
+        }
     } else if (derefMsg.id == BPS_ELECTRICAL_CAN_ID &&
                derefMsg.dlc == BPS_ELECTRICAL_CAN_DLC) {
-        fault_detected |= handleElectricalMsg(derefMsg);
+        if (handleElectricalMsg(derefMsg)) {
+            fault_detected = true;
+        }
     }
 }
 
@@ -107,17 +112,25 @@ bool CANPowertrain::shouldMonitorBpsFaults() {
     return current_time - first_bps_message_time >= BPS_FAULT_STARTUP_GRACE_MS;
 }
 
-void CANPowertrain::sendPowertrainData() {
-    static const uint8_t powertrain_on = 1;
+void CANPowertrain::updateBatteryEnable() {
     const bool estop_pressed = !get_estop_mcu();
     const bool active_fault = estop_pressed || fault_detected;
+    // Cut the battery first: latching the fault writes to flash, which is slow
+    set_mcu_batt_en(!active_fault);
+
     if (fault_detected && !isBpsFaultLatched()) {
         latchBpsFault();
     }
+}
 
-    uint8_t status = fault_detected ? POWERTRAIN_FAULT_MASK : 0;
-    set_mcu_batt_en(!active_fault);
-    
+void CANPowertrain::sendPowertrainData() {
+    static const uint8_t powertrain_on = 1;
+
+    uint8_t fault_payload[POWERTRAIN_FAULT_CAN_DLC] = {0};
+    fault_payload[0] = fault_detected ? POWERTRAIN_FAULT_MASK : 0;
+
+    this->sendMessage(POWERTRAIN_FAULT_CAN_ID, fault_payload, sizeof(fault_payload));
+
     float i_12v = get_i_12v();
     float v_12v = get_v_12v();
     float supp_i = get_supp_i();
@@ -125,16 +138,11 @@ void CANPowertrain::sendPowertrainData() {
     float supp_v = get_supp_v();
 
     // TODO: send messages with their respective CAN IDs
-    this->sendMessage(0x500, (void*)&i_12v, sizeof(float));
-    this->sendMessage(0x501, (void*)&v_12v, sizeof(float));
-    this->sendMessage(0x502, (void*)&supp_i, sizeof(float));
-    this->sendMessage(0x503, (void*)&batt_i, sizeof(float));
-    this->sendMessage(0x504, (void*)&supp_v, sizeof(float));
-    this->sendMessage(
-        POWERTRAIN_FAULT_CAN_ID,
-        (void*)status,
-        POWERTRAIN_FAULT_CAN_DLC
-    );
+    this->sendMessage(I_12V_CAN_ID, (void*)&i_12v, sizeof(float));
+    this->sendMessage(V_12V_CAN_ID, (void*)&v_12v, sizeof(float));
+    this->sendMessage(SUPP_I_CAN_ID, (void*)&supp_i, sizeof(float));
+    this->sendMessage(BATT_I_CAN_ID, (void*)&batt_i, sizeof(float));
+    this->sendMessage(SUPP_V_CAN_ID, (void*)&supp_v, sizeof(float));
 
-    this->sendMessage(0x599, (void*)&powertrain_on, sizeof(uint8_t));
+    this->sendMessage(POWERTRAIN_ON_CAN_ID, (void*)&powertrain_on, sizeof(uint8_t));
 }

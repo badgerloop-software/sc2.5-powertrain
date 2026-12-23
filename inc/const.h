@@ -24,6 +24,14 @@
 #define POWERTRAIN_FAULT_PARAMETER_OVERCURRENT    0x03
 #define POWERTRAIN_FAULT_PARAMETER_OVERTEMP       0x04
 
+// Telemetry sent by sendPowertrainData()
+#define I_12V_CAN_ID                   0x500
+#define V_12V_CAN_ID                   0x501
+#define SUPP_I_CAN_ID                  0x502
+#define BATT_I_CAN_ID                  0x503
+#define SUPP_V_CAN_ID                  0x504
+#define POWERTRAIN_ON_CAN_ID           0x599
+
 #define FAULT_CLEAR_CAN_ID             0x7EB
 #define FAULT_CLEAR_CAN_DLC            8
 

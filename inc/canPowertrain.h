@@ -1,6 +1,7 @@
 #ifndef __CAN_POWERTRAIN_H__
 #define __CAN_POWERTRAIN_H__
 
+#include <atomic>
 #include "zephyrcan.h"
 #include "const.h"
 
@@ -14,7 +15,8 @@ class CANPowertrain : public ZephyrCAN {
     private:
         bool bps_startup_grace_started;
         unsigned long first_bps_message_time;
-        bool fault_detected;
+        // Set by the CAN receive thread, read by main and the CAN send thread
+        std::atomic<bool> fault_detected;
 
         uint16_t decodeUint16(uint8_t byte_1, uint8_t byte_2) const;
         float decodeCellVoltage(uint8_t byte_1, uint8_t byte_2) const;
@@ -44,8 +46,15 @@ class CANPowertrain : public ZephyrCAN {
         void readHandler(struct can_frame * msg);
 
         /**
+         * @brief Turns the battery off on an estop or BPS fault, and latches the fault. Never waits on the CAN bus.
+         * It should be called periodically from a thread that does not send CAN messages.
+         */
+        void updateBatteryEnable();
+
+        /**
          * @brief Sends powertrain data over CAN. This function is responsible for packaging and sending the relevant powertrain data to the CAN bus.
          * It should be called periodically to ensure that the powertrain data is transmitted at the desired frequency.
+         * It can block while no other board is on the bus, so run it in its own thread.
          */
         void sendPowertrainData();
 };
