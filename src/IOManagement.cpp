@@ -1,75 +1,98 @@
 #include "IOManagement.h"
+#include <zephyr/logging/log.h>
 
-volatile Digital_Data digital_data;
+LOG_MODULE_REGISTER(IOManagement, LOG_LEVEL_INF);
 
-volatile float i_12v = 0;
-volatile float v_12v = 0;
-volatile float supp_i = 0;
-volatile float batt_i = 0;
-volatile float supp_v = 0;
+static void interruptHandler(struct k_work *work);
+static void timer_expiry(struct k_timer *timer_id);
+static void timer_stop(struct k_timer *timer_id);
 
-// Ticker to poll input readings at fixed rate
-STM32TimerInterrupt IOTimer(TIM2);
+K_WORK_DEFINE(timer_work, interruptHandler);
+K_TIMER_DEFINE(io_timer, timer_expiry, timer_stop);
+
+bool io_initialized = false;
+
+static void requireInitialized() {
+    if (!io_initialized) {
+        LOG_ERR("initIO() must be called before using GPIO methods");
+        for (;;) {}
+    }
+}
+
+static void interruptHandler(struct k_work *work)
+{
+	/* TODO: do all the digital IOs here */
+}
+
+static void timer_expiry(struct k_timer *timer_id)
+{
+	/* Runs in interrupt context: keep it tiny and non-blocking */
+	k_work_submit(&timer_work);
+}
+
+static void timer_stop(struct k_timer *timer_id)
+{
+	/* Do nothing */
+}
 
 void initIO() {
-    // Initalize digital pins
-    pinMode(BATT_NEG_CONT_MCU, INPUT);
-    pinMode(ESTOP_MCU, INPUT);
-    pinMode(BATT_POS_CONT_MCU, INPUT);
-    pinMode(PPC1_SUPP_INVALID, INPUT);
-    pinMode(PPC1_DCDC_INVALID, INPUT);
+    //Check hardware
+    if (!device_is_ready(DEVICE_DT_GET(DT_NODELABEL(gpioa))) ||
+        !device_is_ready(DEVICE_DT_GET(DT_NODELABEL(gpiob)))) {
+        return;
+    }
 
-    // Read the active-low estop before the first CAN status is transmitted.
-    digital_data.estop_mcu = digitalRead(ESTOP_MCU);
-    
-    // Initialize MCU_BATT_EN as push-pull output with explicit mode
-    pinMode(MCU_BATT_EN, OUTPUT);
-    digitalWrite(MCU_BATT_EN, 1);
-    
-    pinMode(MPPT_CONT_MCU, INPUT);
-    pinMode(MC_CONT_MCU, INPUT);
+    // Initalize digital pins
+    gpio_pin_configure_dt(BATT_NEG_CONT_MCU, GPIO_INPUT);
+    gpio_pin_configure_dt(ESTOP_MCU, GPIO_INPUT);
+    gpio_pin_configure_dt(BATT_POS_CONT_MCU, GPIO_INPUT);
+    gpio_pin_configure_dt(PPC1_SUPP_INVALID, GPIO_INPUT);
+    gpio_pin_configure_dt(PPC1_DCDC_INVALID, GPIO_INPUT);
+    gpio_pin_configure_dt(MPPT_CONT_MCU, GPIO_INPUT);
+    gpio_pin_configure_dt(MC_CONT_MCU, GPIO_INPUT);
+
+    // Initialize MCU_BATT_EN as push-pull output with value 1
+    gpio_pin_configure_dt(MCU_BATT_EN, GPIO_OUTPUT_ACTIVE);
 
     // Initialize analog pins AFTER digital outputs are set
     // This prevents ADC initialization from affecting GPIO state
     initADC(ADC1);
-
-    if (IOTimer.attachInterruptInterval(IO_UPDATE_PERIOD, readIO)) {
-        printf("IO timer started\n");
-        // Ensure the timer interrupt has lower priority than other operations
-        // to prevent it from interrupting critical GPIO writes
-        NVIC_SetPriority(TIM2_IRQn, 3);
-    } else {
-        printf("Failed to start IO timer\n");
-    }
+    
+    k_timer_start(&io_timer, K_MSEC(IO_UPDATE_PERIOD), K_MSEC(IO_UPDATE_PERIOD));
+    io_initialized = true;
 }
 
-void readIO() {
-    // Debug: log when ADC reads happen
-    static unsigned long lastReadTime = 0;
-    unsigned long currentTime = millis();
-    if (currentTime - lastReadTime > 50) {  // Only print occasionally to avoid spam
-        Serial.print("[ADC_READ @ ");
-        Serial.print(currentTime);
-        Serial.println("ms]");
-        lastReadTime = currentTime;
-    }
-    
-    digital_data.batt_neg_cont = digitalRead(BATT_NEG_CONT_MCU);
-    digital_data.estop_mcu = digitalRead(ESTOP_MCU);
-    digital_data.batt_pos_cont = digitalRead(BATT_POS_CONT_MCU);
-    digital_data.ppc1_supp_invalid = digitalRead(PPC1_SUPP_INVALID);
-    digital_data.ppc1_dcdc_invalid = digitalRead(PPC1_DCDC_INVALID);
-    digital_data.mppt_cont_mcu = digitalRead(MPPT_CONT_MCU);
-    digital_data.mc_cont_mcu = digitalRead(MC_CONT_MCU);
+float get_i_12v() {
+    requireInitialized();
+    return readADC(I_12V_ADC);        // PA7
+}
 
-    i_12v = readADC(ADC_CHANNEL_12);        // PA7
-    v_12v = readADC(ADC_CHANNEL_11);        // PA6
-    supp_i = readADC(ADC_CHANNEL_9);        // PA4
-    batt_i = readADC(ADC_CHANNEL_6);        // PA1
-    supp_v = readADC(ADC_CHANNEL_5);        // PA0
+float get_v_12v() {
+    requireInitialized();
+    return readADC(V_12V_ADC);        // PA6
+}
+
+float get_supp_i() {
+    requireInitialized();
+    return readADC(SUPP_I_ADC);        // PA4
+}
+
+float get_batt_i() {
+    requireInitialized();
+    return readADC(BATT_I_ADC);        // PA1
+}
+
+float get_supp_v() {
+    requireInitialized();
+    return readADC(SUPP_V_ADC);        // PA0
+}
+
+bool get_estop_mcu() {
+    requireInitialized();
+    return gpio_pin_get_dt(ESTOP_MCU);
 }
 
 void set_mcu_batt_en(bool batt_en) {
-    digitalWrite(MCU_BATT_EN, batt_en);
-    digital_data.mcu_batt_en = batt_en;
+    requireInitialized();
+    gpio_pin_set_dt(MCU_BATT_EN, batt_en);
 }

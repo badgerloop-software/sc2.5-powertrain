@@ -1,0 +1,6 @@
+mainmenu "Powertrain Application"
+
+rsource "embedded-pio/adc/Kconfig"
+rsource "embedded-pio/dac/Kconfig"
+
+source "Kconfig.zephyr"
